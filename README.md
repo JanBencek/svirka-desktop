@@ -5,8 +5,9 @@ without updating this. The window adds a kept login, media keys and the OS media
 Svirka Connect ("Svirka Desktop"), so playback moves between it, the phone and browsers.
 
 - Run from source: `npm install && npm start`
-- Build: `npm run dist` → `dist/` (Windows installer needs Windows or CI; the AppImage builds on Linux)
-- Release: bump `version` in package.json, then `git tag vX.Y.Z && git push --tags`; GitHub Actions attaches
-  `Svirka-Setup-X.Y.Z.exe` and `Svirka-X.Y.Z.AppImage` to the release.
+- Build: `npm run dist` → `dist/` (the Windows installer needs Windows, Wine or CI; the AppImage builds on Linux)
+- Release: bump `version` in package.json, then `git tag vX.Y.Z && git push --tags` (to git.bencit.com). Forgejo Actions
+  (`.forgejo/workflows/build.yml`, on the runner on the main PC) builds both and attaches `Svirka-Setup-X.Y.Z.exe` and
+  `Svirka-X.Y.Z.AppImage` to the GitHub release. GitHub only gets a push mirror and keeps the manual Windows screenshot run.
 - Updates: installed apps check the GitHub releases at start and every 4 hours, download the new version in the
   background and install it when Svirka restarts (or from the tray's "Restart to update"). The repo is public for this.
