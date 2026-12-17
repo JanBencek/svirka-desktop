@@ -85,8 +85,9 @@ jobs:
           caffeinate -ims -w $$ >/dev/null 2>&1 &
           export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$HOME/.cache/svirka-desktop-target"
           npm ci --no-audit --no-fund
-          npx tauri build --target universal-apple-darwin --bundles app,dmg
           b="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle"
+          rm -rf "$b"  # earlier versions' bundles stay in the target cache (see ci/build.sh)
+          npx tauri build --target universal-apple-darwin --bundles app,dmg
           rm -rf dist && mkdir dist && cp "$b"/dmg/*.dmg "$b"/macos/*.app.tar.gz "$b"/macos/*.app.tar.gz.sig dist/
 
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
