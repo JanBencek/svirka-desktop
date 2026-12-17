@@ -26,7 +26,7 @@ jobs:
           docker build -q -t svirka-desktop-build ci
           docker run --rm -v "$PWD":/project -w /project -v svirka-desktop-tauri:/cache \
             -v svirka-desktop-cargo:/usr/local/cargo/registry -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD= \
-            svirka-desktop-build sh -c "./ci/build.sh; s=\$?; chown -R $(id -u):$(id -g) dist node_modules; exit \$s"
+            svirka-desktop-build sh -c "./ci/build.sh; s=\$?; chown -R $(id -u):$(id -g) /project; exit \$s"
           node ci/release.mjs
 
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4  # GitHub's v4 refuses anything but github.com

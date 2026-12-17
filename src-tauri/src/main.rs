@@ -7,6 +7,8 @@
 
 use std::{
     fs,
+    io::{Read, Write},
+    net::TcpListener,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -45,14 +47,56 @@ fn user_agent(version: &str) -> String {
     format!("{base} SvirkaDesktop/{version}")
 }
 
-/// Svirka, its Authelia login and the bundled start page stay in the window; other links open in the browser.
+/// Svirka and the bundled start page stay in the window; other links open in the browser.
 fn inside(url: &Url) -> bool {
     match url.scheme() {
-        "https" => matches!(url.host_str(), Some("music.bencit.com" | "auth.bencit.com")),
+        "https" => url.host_str() == Some("music.bencit.com"), // the BencIT sign-in goes to the browser (bencit_login)
         "http" => url.host_str() == Some("tauri.localhost"), // the start page on Windows
         "file" => false,
         _ => true, // tauri:, about:, data:, blob:
     }
+}
+
+/// "Use my BencIT account" (Svirka's /?sso=1), or any page that sends the window to the BencIT sign-in: that sign-in
+/// happens in the system browser instead, which is usually signed in already
+fn bencit_login(url: &Url) -> bool {
+    url.host_str() == Some("auth.bencit.com")
+        || url.host_str() == Some("music.bencit.com") && url.query_pairs().any(|(k, _)| k == "sso")
+}
+
+/// The browser sign-in (RFC 8252): Svirka's /api/auth/app-handoff, in the system browser, sends a one-time code to
+/// 127.0.0.1:<port>, where this waits for it (10 minutes at most); the window then trades the code for its login.
+fn browser_login(app: &AppHandle) {
+    let Ok(listener) = TcpListener::bind("127.0.0.1:0") else { return };
+    let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
+    let _ = app.opener().open_url(format!("{HOME}api/auth/app-handoff?port={port}"), None::<&str>);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let _ = listener.set_nonblocking(true);
+        for _ in 0..3000 {
+            let Ok((mut stream, _)) = listener.accept() else {
+                std::thread::sleep(Duration::from_millis(200));
+                continue;
+            };
+            let _ = stream.set_nonblocking(false);
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+            let mut buf = [0u8; 2048];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let request = String::from_utf8_lossy(&buf[..n]);
+            // "GET /?code=<code> HTTP/1.1"; anything else (a browser's preconnect, a favicon) waits for the next one
+            let code: String = match request.split_once("GET /?code=") {
+                Some((_, rest)) => rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect(),
+                None => continue,
+            };
+            let page = "<!doctype html><meta charset=utf-8><title>Svirka</title><body style=\"font:16px system-ui;text-align:center;padding:4em\">Svirka is signed in. You can close this tab.";
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
+            if let (Some(win), Ok(url)) = (main_window(&app), Url::parse(&format!("{HOME}api/auth/app-handoff/redeem?code={code}"))) {
+                let _ = win.navigate(url);
+            }
+            show(&app);
+            return;
+        }
+    });
 }
 
 /// svirka://jam/<id> (Svirka's /jam/<id> page in a browser hands these over) → that Jam's page, which joins straight away
@@ -231,6 +275,10 @@ fn build_window(app: &AppHandle, start: &str) -> tauri::Result<WebviewWindow> {
         // the page's own drag and drop (Settings → Upload music); a file dropped elsewhere is stopped in on_navigation
         .disable_drag_drop_handler()
         .on_navigation(move |url| {
+            if bencit_login(url) {
+                browser_login(&links);
+                return false;
+            }
             if inside(url) {
                 return true;
             }
