@@ -1,6 +1,7 @@
-# Every push: Windows installer + Linux AppImage as run artifacts. A v* tag also publishes them as the GitHub release
-# that the installed apps update from (electron-updater reads latest*.yml and the blockmaps there); the mac job then adds
-# the macOS .dmg.
+# Every push: Windows installer + Linux AppImage as run artifacts. A v* tag also publishes them as the release on
+# git.bencit.com that the installed apps update from (electron-updater reads latest*.yml from
+# releases/download/latest/); the mac job then adds the macOS .dmg. Uploads go to git.bencit.com over Tailscale
+# (--resolve): Cloudflare refuses requests over 100 MB.
 # Runs on git.bencit.com (Forgejo Actions), on the forgejo-runner in WSL on the main PC. The Windows installer is built
 # on Linux, in electron-builder's Docker image with Wine. The window screenshots on real Windows stay on GitHub
 # (.github/workflows/screenshot.yml, started by hand).
@@ -34,7 +35,25 @@ jobs:
             dist/*.AppImage
           retention-days: 7
 
-      - name: Publish the GitHub release
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKEN: ${{ github.token }}  # the automatic Actions token: may write releases on its own repo
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+        run: |
+          set -eu
+          body=$(node -e 'console.log(JSON.stringify({tag_name: process.env.GITHUB_REF_NAME, name: process.env.GITHUB_REF_NAME, target_commitish: process.env.GITHUB_SHA, draft: true}))')
+          id=$(curl -fsS -H "Authorization: token $TOKEN" -H "Content-Type: application/json" -d "$body" "$API/releases" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
+          for f in dist/*.exe dist/*.AppImage dist/*.blockmap dist/latest*.yml; do
+            curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
+            echo "attached $(basename "$f")"
+          done
+          # a draft until all files are on it, so an app never sees latest.yml without its installer
+          curl -fsS -X PATCH -H "Authorization: token $TOKEN" -H "Content-Type: application/json" -d '{"draft":false}' "$API/releases/$id" >/dev/null
+
+      # ponytail: a bridge for apps of 1.9.0 and older, which still update from GitHub; this release moves them to
+      # git.bencit.com. Delete this step when no install is older than 1.9.1 (a week of 4-hourly checks is plenty).
+      - name: Also publish on GitHub (for old installs)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
@@ -43,7 +62,7 @@ jobs:
             --repo JanBencek/svirka-desktop --title "$GITHUB_REF_NAME" --target "$GITHUB_SHA" --notes ""
 
   # The macOS .dmg (universal: Apple Silicon and Intel) on the MacBook's runner (label macos), as MyLord does. Only for
-  # a v* tag (it adds the .dmg to the release the build job made) or a manual run (a run artifact), so a branch push
+  # a v* tag (it adds the .dmg to the release the build job made on git.bencit.com) or a manual run (a run artifact), so a branch push
   # does not wake the Mac. Ad-hoc signed (no Apple Developer ID): macOS asks once (Privacy & Security → Open Anyway),
   # and the Mac app does not update itself.
   mac:
@@ -69,15 +88,14 @@ jobs:
           path: dist/*.dmg
           retention-days: 7
 
-      - name: Add the .dmg to the GitHub release
+      - name: Add the .dmg to the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
-          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+          TOKEN: ${{ github.token }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
         run: |
           set -eu
-          repo=https://api.github.com/repos/JanBencek/svirka-desktop
-          id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$repo/releases/tags/$GITHUB_REF_NAME" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
+          id=$(curl -fsS -H "Authorization: token $TOKEN" "$API/releases/tags/$GITHUB_REF_NAME" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
           f=$(ls dist/*.dmg)
-          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary "@$f" \
-            "https://uploads.github.com/repos/JanBencek/svirka-desktop/releases/$id/assets?name=$(basename "$f")" >/dev/null
+          curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
           echo "attached $(basename "$f") to $GITHUB_REF_NAME"

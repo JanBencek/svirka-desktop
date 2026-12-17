@@ -140,7 +140,7 @@ app.on('second-instance', (_e, argv) => {  // starting Svirka again (or a Jam li
   show()
 })
 app.on('before-quit', () => { quitting = true })
-// Updates from GitHub Releases: checked at start and every 4 hours, downloaded in the background, installed when
+// Updates from the releases on git.bencit.com (package.json build.publish): checked at start and every 4 hours, downloaded in the background, installed when
 // Svirka quits (the tray's Quit, a restart, shutting down) or straight away from the tray's "Restart to update"
 let refreshTray = () => {}
 function updates() {
