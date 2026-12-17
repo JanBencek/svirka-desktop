@@ -1,72 +1,15 @@
 {
   "name": "svirka-desktop",
   "productName": "Svirka",
-  "version": "1.9.1",
+  "version": "2.0.0",
   "description": "Svirka for the desktop: music.bencit.com in its own window, with media keys",
   "author": "Jan Bencek",
   "license": "UNLICENSED",
   "private": true,
-  "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --publish never"
+    "tauri": "tauri"
   },
   "devDependencies": {
-    "electron": "44.7.2",
-    "electron-builder": "26.15.3"
-  },
-  "build": {
-    "appId": "com.bencit.svirka.desktop",
-    "productName": "Svirka",
-    "files": [
-      "main.js",
-      "preload.js",
-      "build/icon.png"
-    ],
-    "win": {
-      "target": "nsis",
-      "icon": "build/icon.png"
-    },
-    "nsis": {
-      "oneClick": true,
-      "shortcutName": "Svirka",
-      "artifactName": "Svirka-Setup-${version}.${ext}"
-    },
-    "linux": {
-      "target": "AppImage",
-      "icon": "build/icon.png",
-      "category": "Audio"
-    },
-    "mac": {
-      "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "universal"
-          ]
-        }
-      ],
-      "icon": "build/icon.png",
-      "category": "public.app-category.music",
-      "identity": "-"
-    },
-    "dmg": {
-      "artifactName": "Svirka-${version}-mac.${ext}"
-    },
-    "publish": {
-      "provider": "generic",
-      "url": "https://git.bencit.com/jan/svirka-desktop/releases/download/latest"
-    },
-    "protocols": [
-      {
-        "name": "Svirka",
-        "schemes": [
-          "svirka"
-        ]
-      }
-    ]
-  },
-  "dependencies": {
-    "electron-updater": "6.8.9"
+    "@tauri-apps/cli": "^2"
   }
 }

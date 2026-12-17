@@ -1,0 +1,20 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>Svirka</title>
+<style>
+  html { height: 100%; display: grid; place-items: center; background: #0a0a0a; color: #8a8a8a; font: 14px system-ui, sans-serif; }
+</style>
+<p id="note"></p>
+<script>
+  // The start page: it opens Svirka (or the Jam link that started the app) when music.bencit.com answers. Offline, it
+  // tries again every 5 s, so the window never stays on an error page.
+  const page = window.__svirkaStart || 'https://music.bencit.com/'
+  const open = () =>
+    fetch('https://music.bencit.com/', { mode: 'no-cors', cache: 'no-store' })
+      .then(() => location.replace(page))
+      .catch(() => {
+        document.getElementById('note').textContent = 'Svirka is offline. It tries again in a few seconds.'
+        setTimeout(open, 5000)
+      })
+  open()
+</script>

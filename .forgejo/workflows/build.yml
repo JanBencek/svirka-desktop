@@ -1,10 +1,9 @@
-# Every push: Windows installer + Linux AppImage as run artifacts. A v* tag also publishes them as the release on
-# git.bencit.com that the installed apps update from (electron-updater reads latest*.yml from
-# releases/download/latest/); the mac job then adds the macOS .dmg. Uploads go to git.bencit.com over Tailscale
-# (--resolve): Cloudflare refuses requests over 100 MB.
-# Runs on git.bencit.com (Forgejo Actions), on the forgejo-runner in WSL on the main PC. The Windows installer is built
-# on Linux, in electron-builder's Docker image with Wine. The window screenshots on real Windows stay on GitHub
-# (.github/workflows/screenshot.yml, started by hand).
+# Every push: the Windows installer and the Linux AppImage as run artifacts. A v* tag also publishes them as the release
+# on git.bencit.com that the installed apps update from (latest.json, read from releases/download/latest/); the mac job
+# then adds the macOS .dmg and the Mac app's update. Uploads go to git.bencit.com over Tailscale (--resolve):
+# Cloudflare refuses requests over 100 MB.
+# Runs on git.bencit.com (Forgejo Actions). The build job runs on the forgejo-runner in WSL on the main PC, in ci/Dockerfile's
+# image (the Windows installer is cross-compiled there); the mac job on the MacBook's runner (label macos).
 name: Build
 
 on:
@@ -16,15 +15,19 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Build (Windows and Linux)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}  # signs the updates (latest.json)
         run: |
-          docker run --rm -v "$PWD":/project -w /project -v svirka-desktop-cache:/root/.cache \
-            electronuserland/builder:wine bash -c \
-            "npm ci --no-audit --no-fund && npx electron-builder --win --linux --publish never; s=\$?; chown -R $(id -u):$(id -g) dist node_modules; exit \$s"
+          docker build -q -t svirka-desktop-build ci
+          docker run --rm -v "$PWD":/project -w /project -v svirka-desktop-tauri:/cache \
+            -v svirka-desktop-cargo:/usr/local/cargo/registry -e TAURI_SIGNING_PRIVATE_KEY -e TAURI_SIGNING_PRIVATE_KEY_PASSWORD= \
+            svirka-desktop-build sh -c "./ci/build.sh; s=\$?; chown -R $(id -u):$(id -g) dist node_modules; exit \$s"
+          node ci/release.mjs
 
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4  # GitHub's v4 refuses anything but github.com
         continue-on-error: true
@@ -44,41 +47,47 @@ jobs:
           set -eu
           body=$(node -e 'console.log(JSON.stringify({tag_name: process.env.GITHUB_REF_NAME, name: process.env.GITHUB_REF_NAME, target_commitish: process.env.GITHUB_SHA, draft: true}))')
           id=$(curl -fsS -H "Authorization: token $TOKEN" -H "Content-Type: application/json" -d "$body" "$API/releases" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
-          for f in dist/*.exe dist/*.AppImage dist/*.blockmap dist/latest*.yml; do
+          for f in dist/*.exe dist/*.AppImage dist/latest.json dist/latest.yml dist/latest-linux.yml; do
             curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
             echo "attached $(basename "$f")"
           done
-          # a draft until all files are on it, so an app never sees latest.yml without its installer
+          # a draft until all files are on it, so an app never sees latest.json without its installer
           curl -fsS -X PATCH -H "Authorization: token $TOKEN" -H "Content-Type: application/json" -d '{"draft":false}' "$API/releases/$id" >/dev/null
 
-      # ponytail: a bridge for apps of 1.9.0 and older, which still update from GitHub; this release moves them to
-      # git.bencit.com. Delete this step when no install is older than 1.9.1 (a week of 4-hourly checks is plenty).
+      # ponytail: a bridge for apps of 1.9.0 and older, which still update from GitHub (latest.yml moves them to 2.x).
+      # Delete this step when no install is older than 1.9.1 (a week of 4-hourly checks is plenty).
       - name: Also publish on GitHub (for old installs)
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.AppImage dist/*.blockmap dist/latest*.yml \
+          gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.AppImage dist/latest.yml dist/latest-linux.yml \
             --repo JanBencek/svirka-desktop --title "$GITHUB_REF_NAME" --target "$GITHUB_SHA" --notes ""
 
-  # The macOS .dmg (universal: Apple Silicon and Intel) on the MacBook's runner (label macos), as MyLord does. Only for
-  # a v* tag (it adds the .dmg to the release the build job made on git.bencit.com) or a manual run (a run artifact), so a branch push
-  # does not wake the Mac. Ad-hoc signed (no Apple Developer ID): macOS asks once (Privacy & Security → Open Anyway),
-  # and the Mac app does not update itself.
+  # The macOS app (universal: Apple Silicon and Intel) on the MacBook's runner (label macos), as MyLord does. Only for
+  # a v* tag (it adds the .dmg and the Mac update to the release the build job made) or a manual run (a run artifact),
+  # so a branch push does not wake the Mac. Ad-hoc signed (no Apple Developer ID): macOS asks once (Privacy & Security
+  # → Open Anyway); updates come through Tauri's own signed update, which needs no Apple signature.
   mac:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     runs-on: macos
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Build
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
         run: |
           set -eu
           # A sleeping MacBook takes jobs in a short dark wake and sleeps again mid-build: keep it awake for this step
           caffeinate -ims -w $$ >/dev/null 2>&1 &
+          export PATH="$HOME/.cargo/bin:$PATH" CARGO_TARGET_DIR="$HOME/.cache/svirka-desktop-target"
           npm ci --no-audit --no-fund
-          npx electron-builder --mac --publish never
+          npx tauri build --target universal-apple-darwin --bundles app,dmg
+          b="$CARGO_TARGET_DIR/universal-apple-darwin/release/bundle"
+          rm -rf dist && mkdir dist && cp "$b"/dmg/*.dmg "$b"/macos/*.app.tar.gz "$b"/macos/*.app.tar.gz.sig dist/
 
       - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -88,14 +97,23 @@ jobs:
           path: dist/*.dmg
           retention-days: 7
 
-      - name: Add the .dmg to the release
+      - name: Add the Mac app to the release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           TOKEN: ${{ github.token }}
           API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
         run: |
           set -eu
-          id=$(curl -fsS -H "Authorization: token $TOKEN" "$API/releases/tags/$GITHUB_REF_NAME" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
-          f=$(ls dist/*.dmg)
-          curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
-          echo "attached $(basename "$f") to $GITHUB_REF_NAME"
+          curl -fsS -H "Authorization: token $TOKEN" "$API/releases/tags/$GITHUB_REF_NAME" > release.json
+          id=$(node -p 'require("./release.json").id')
+          json=$(node -p 'require("./release.json").assets.find((a) => a.name === "latest.json").id')
+          curl -fsSL "$(node -p 'require("./release.json").assets.find((a) => a.name === "latest.json").browser_download_url')" -o latest.json
+          node ci/release.mjs mac latest.json
+          for f in dist/*.app.tar.gz dist/*.dmg; do
+            curl -fsS --resolve git.bencit.com:443:100.112.41.121 -H "Authorization: token $TOKEN" -F "attachment=@$f" "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
+            echo "attached $(basename "$f")"
+          done
+          # latest.json last, with the Mac app in it: delete the old one, then attach the new one
+          curl -fsS -X DELETE -H "Authorization: token $TOKEN" "$API/releases/$id/assets/$json" >/dev/null
+          curl -fsS -H "Authorization: token $TOKEN" -F "attachment=@latest.json" "$API/releases/$id/assets?name=latest.json" >/dev/null
+          echo "latest.json now has the Mac app"

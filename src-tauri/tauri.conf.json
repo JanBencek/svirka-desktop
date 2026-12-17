@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Svirka",
+  "mainBinaryName": "Svirka",
+  "version": "../package.json",
+  "identifier": "com.bencit.svirka.desktop",
+  "build": { "frontendDist": "../web" },
+  "app": {
+    "windows": [],
+    "security": { "csp": null }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Music",
+    "shortDescription": "Svirka",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "createUpdaterArtifacts": true,
+    "windows": {
+      "nsis": { "installMode": "currentUser", "installerHooks": "./windows/hooks.nsh" }
+    },
+    "macOS": { "signingIdentity": "-", "minimumSystemVersion": "11.0" }
+  },
+  "plugins": {
+    "deep-link": { "desktop": { "schemes": ["svirka"] } },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc4NDFEQjNDNTEyNkRCNkYKUldSdjJ5WlJQTnRCZURFbmlmMFBFR3BYTVhid3BkUUFMZG9sVWJGMmN2Nm5YOERkNWhybXpPYjkK",
+      "endpoints": ["https://git.bencit.com/jan/svirka-desktop/releases/download/latest/latest.json"],
+      "windows": { "installMode": "passive" }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "identifier": "svirka",
+  "description": "Svirka's pages tell the window whether they are dark or light, for the title bar",
+  "windows": ["main"],
+  "remote": { "urls": ["https://music.bencit.com/*"] },
+  "permissions": ["allow-theme"]
+}
