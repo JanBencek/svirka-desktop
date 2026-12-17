@@ -1,5 +1,6 @@
 # Every push: Windows installer + Linux AppImage as run artifacts. A v* tag also publishes them as the GitHub release
-# that the installed apps update from (electron-updater reads latest*.yml and the blockmaps there).
+# that the installed apps update from (electron-updater reads latest*.yml and the blockmaps there); the mac job then adds
+# the macOS .dmg.
 # Runs on git.bencit.com (Forgejo Actions), on the forgejo-runner in WSL on the main PC. The Windows installer is built
 # on Linux, in electron-builder's Docker image with Wine. The window screenshots on real Windows stay on GitHub
 # (.github/workflows/screenshot.yml, started by hand).
@@ -40,3 +41,43 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.exe dist/*.AppImage dist/*.blockmap dist/latest*.yml \
             --repo JanBencek/svirka-desktop --title "$GITHUB_REF_NAME" --target "$GITHUB_SHA" --notes ""
+
+  # The macOS .dmg (universal: Apple Silicon and Intel) on the MacBook's runner (label macos), as MyLord does. Only for
+  # a v* tag (it adds the .dmg to the release the build job made) or a manual run (a run artifact), so a branch push
+  # does not wake the Mac. Ad-hoc signed (no Apple Developer ID): macOS asks once (Privacy & Security → Open Anyway),
+  # and the Mac app does not update itself.
+  mac:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: macos
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -eu
+          # A sleeping MacBook takes jobs in a short dark wake and sleeps again mid-build: keep it awake for this step
+          caffeinate -ims -w $$ >/dev/null 2>&1 &
+          npm ci --no-audit --no-fund
+          npx electron-builder --mac --publish never
+
+      - uses: https://code.forgejo.org/forgejo/upload-artifact@v4
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        continue-on-error: true
+        with:
+          name: svirka-mac
+          path: dist/*.dmg
+          retention-days: 7
+
+      - name: Add the .dmg to the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GH_RELEASE_TOKEN }}
+        run: |
+          set -eu
+          repo=https://api.github.com/repos/JanBencek/svirka-desktop
+          id=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "$repo/releases/tags/$GITHUB_REF_NAME" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).id))')
+          f=$(ls dist/*.dmg)
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Content-Type: application/octet-stream" --data-binary "@$f" \
+            "https://uploads.github.com/repos/JanBencek/svirka-desktop/releases/$id/assets?name=$(basename "$f")" >/dev/null
+          echo "attached $(basename "$f") to $GITHUB_REF_NAME"

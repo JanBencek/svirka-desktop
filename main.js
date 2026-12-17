@@ -18,13 +18,23 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required')
 if (!app.requestSingleInstanceLock()) app.quit()
 
 // Jam links: svirka://jam/<id> (Svirka's /jam/<id> page in a browser hands them here) open that page in this window,
-// which joins straight away. Windows passes the link on the command line, also to the running Svirka (second-instance).
-// ponytail: Windows only; the AppImage isn't installed anywhere a svirka:// handler could point at.
+// which joins straight away. Windows passes the link on the command line, also to the running Svirka (second-instance);
+// macOS sends open-url, also before the window exists. ponytail: not on Linux; the AppImage isn't installed anywhere a
+// svirka:// handler could point at.
 if (app.isPackaged) app.setAsDefaultProtocolClient('svirka')  // npm start would register electron.exe
 const linkPage = (argv) => {
   const m = argv.find((a) => a.startsWith('svirka://'))?.match(/^svirka:\/\/jam\/([\w-]+)/)
   return m && new URL(`jam/${m[1]}?web=1`, HOME).href  // ?web=1: the Jam page, not the try-the-apps page in front
 }
+let pendingPage = null  // macOS: a Jam link that started Svirka, opened by open()
+app.on('open-url', (e, url) => {
+  e.preventDefault()
+  const page = linkPage([url])
+  if (!page) return
+  if (!win) return void (pendingPage = page)
+  win.loadURL(page)
+  show()
+})
 if (process.platform === 'win32') app.setAppUserModelId('com.bencit.svirka.desktop')  // the update notification shows as Svirka
 
 // Settings: { closeToTray (default on), trayHintShown }
@@ -84,7 +94,7 @@ function open() {
       save()
     }
   })
-  win.loadURL(linkPage(process.argv) || HOME)
+  win.loadURL(pendingPage || linkPage(process.argv) || HOME)
 }
 
 function show() {
@@ -98,7 +108,7 @@ const media = (action) => win.webContents.executeJavaScript(`window.dispatchEven
 
 let updateReady = null  // the version downloaded and waiting for a restart
 function makeTray() {
-  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: 32, height: 32 }))
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png')).resize({ width: process.platform === 'darwin' ? 18 : 32 }))  // macOS: menu bar size
   tray.setToolTip(`Svirka ${app.getVersion()}`)
   const menu = () => Menu.buildFromTemplate([
     ...(updateReady ? [{ label: `Restart to update to ${updateReady}`, click: () => { quitting = true; autoUpdater.quitAndInstall(true, true) } }, { type: 'separator' }] : []),
@@ -134,7 +144,9 @@ app.on('before-quit', () => { quitting = true })
 // Svirka quits (the tray's Quit, a restart, shutting down) or straight away from the tray's "Restart to update"
 let refreshTray = () => {}
 function updates() {
-  if (!app.isPackaged) return  // npm start
+  // ponytail: not on macOS; Squirrel.Mac installs only a Developer ID signed app, and this one is ad-hoc signed. Mac
+  // users download the new .dmg; sign and notarize it (Apple Developer account) to turn this on.
+  if (!app.isPackaged || process.platform === 'darwin') return  // npm start
   autoUpdater.on('update-downloaded', ({ version }) => {
     updateReady = version
     refreshTray()
@@ -148,3 +160,4 @@ function updates() {
 
 app.whenReady().then(() => { open(); makeTray(); updates() })
 app.on('window-all-closed', () => app.quit())
+app.on('activate', () => win && show())  // macOS: a click on the Dock icon brings the hidden window back

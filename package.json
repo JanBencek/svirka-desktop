@@ -1,7 +1,7 @@
 {
   "name": "svirka-desktop",
   "productName": "Svirka",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "description": "Svirka for the desktop: music.bencit.com in its own window, with media keys",
   "author": "Jan Bencek",
   "license": "UNLICENSED",
@@ -36,6 +36,22 @@
       "target": "AppImage",
       "icon": "build/icon.png",
       "category": "Audio"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.music",
+      "identity": "-"
+    },
+    "dmg": {
+      "artifactName": "Svirka-${version}-mac.${ext}"
     },
     "publish": {
       "provider": "github",
