@@ -2,7 +2,7 @@
 # on git.bencit.com that the installed apps update from (latest.json, read from releases/download/latest/); the mac job
 # then adds the macOS .dmg and the Mac app's update. Uploads go to git.bencit.com over Tailscale (--resolve):
 # Cloudflare refuses requests over 100 MB.
-# Runs on git.bencit.com (Forgejo Actions). The build job runs on the forgejo-runner in WSL on the main PC, in ci/Dockerfile's
+# Runs on git.bencit.com (Forgejo Actions). The build job runs on the homelab forgejo-runner (`homelab`), in ci/Dockerfile's
 # image (the Windows installer is cross-compiled there); the mac job on the MacBook's runner (label macos).
 name: Build
 

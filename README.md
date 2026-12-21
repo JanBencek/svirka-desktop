@@ -13,7 +13,7 @@ Linux), so the app is a few MB and no browser comes with it. Version 1.x was Ele
 - Run from source: `npm install && npx tauri dev` (needs Rust and, on Linux, the WebKitGTK development packages; see
   `ci/Dockerfile`).
 - Build: CI only (`.forgejo/workflows/build.yml`). The AppImage and the Windows installer (cross-compiled with
-  cargo-xwin) build in `ci/Dockerfile`'s image on the main PC; the macOS app on the MacBook's runner.
+  cargo-xwin) build in `ci/Dockerfile`'s image on the homelab runner; the macOS app on the MacBook's runner.
 - Release: bump `version` in package.json, then `git tag vX.Y.Z && git push origin vX.Y.Z` (to git.bencit.com). The run
   attaches `Svirka-Setup-X.Y.Z.exe`, `Svirka-X.Y.Z.AppImage` and `latest.json` to the release on git.bencit.com; its mac
   job then adds `Svirka-X.Y.Z-mac.dmg` and the Mac update (the Mac part comes when the Mac is awake).
